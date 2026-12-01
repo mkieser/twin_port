@@ -69,7 +69,16 @@ function ago(iso) {
 
 // --- Viewer --------------------------------------------------------------------------------
 
+// Cesium asks only for WebGL2 and fails outright without it, so fall back to WebGL1 when
+// the browser can't make a WebGL2 context (blocklisted GPU, no hardware acceleration, VMs).
+const hasWebgl2 = (() => {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();  // release the probe context
+  return Boolean(gl);
+})();
+
 const viewer = new Cesium.Viewer("viewer", {
+  contextOptions: { requestWebgl1: !hasWebgl2 },
   baseLayer: new Cesium.ImageryLayer(new Cesium.OpenStreetMapImageryProvider({
     url: "https://tile.openstreetmap.org/" })),
   sceneMode: Cesium.SceneMode.SCENE2D,
