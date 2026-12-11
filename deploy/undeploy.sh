@@ -10,7 +10,7 @@
 #   the ECR repository 3d-port-ais and its images   PURGE=1 deletes them
 #   the secret 3d-port/aisstream-api-key              PURGE=1 deletes it (no recovery window)
 #   the data in s3://$BUCKET (ais, tide, coastal_flooding): never deleted here
-# Settings, all optional: STACK (ais-3d-port)  BUCKET (kieser-public)  REGION (us-east-1)
+# Settings, all optional: STACK (ais-3d-port)  BUCKET (kieser-public)  PORT_REGION (us-east-1)
 #
 # The page on Vercel still forwards /api/* to the old CloudFront URL in
 # scripts/twin_app/vercel.json: its API calls fail until the next deploy.
@@ -18,11 +18,11 @@ set -euo pipefail
 
 STACK=${STACK:-ais-3d-port}
 BUCKET=${BUCKET:-kieser-public}
-REGION=${REGION:-us-east-1}
+PORT_REGION=${PORT_REGION:-us-east-1}
 REPO=3d-port-ais
 SECRET=3d-port/aisstream-api-key
 PURGE=${PURGE:-}
-export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
+export AWS_REGION=$PORT_REGION AWS_DEFAULT_REGION=$PORT_REGION
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
@@ -31,7 +31,7 @@ STACK_STATUS=$(aws cloudformation describe-stacks --stack-name "$STACK" \
 HAVE_REPO=$(aws ecr describe-repositories --repository-names "$REPO" >/dev/null 2>&1 && echo 1 || true)
 HAVE_SECRET=$(aws secretsmanager describe-secret --secret-id "$SECRET" >/dev/null 2>&1 && echo 1 || true)
 
-echo "Undeploying from account $ACCOUNT ($REGION):"
+echo "Undeploying from account $ACCOUNT ($PORT_REGION):"
 if [[ $STACK_STATUS == NONE ]]; then
   echo "  stack $STACK: not found, nothing to delete"
 else
@@ -48,6 +48,14 @@ fi
 echo "  keep the data in s3://$BUCKET"
 
 if [[ $STACK_STATUS == NONE && ( -z $PURGE || ( -z $HAVE_REPO && -z $HAVE_SECRET ) ) ]]; then
+  # A stack in another region (deployed with another PORT_REGION): say where it is
+  for r in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text 2>/dev/null); do
+    [[ $r == "$PORT_REGION" ]] && continue
+    if aws cloudformation describe-stacks --stack-name "$STACK" --region "$r" >/dev/null 2>&1; then
+      echo "Stack $STACK is in $r, not $PORT_REGION: run again with PORT_REGION=$r" >&2
+      exit 1
+    fi
+  done
   echo "Nothing to do"
   exit 0
 fi

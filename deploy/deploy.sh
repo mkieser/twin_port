@@ -12,21 +12,21 @@
 # it is stored in Secrets Manager (and updated whenever it is set). Needs docker
 # and the AWS CLI. Settings, all optional:
 #   STACK (ais-3d-port)  BUCKET (kieser-public)
-#   REGION (us-east-1)   VPC_ID and SUBNET_IDS (the default or only VPC's subnets)
+#   PORT_REGION (us-east-1)   VPC_ID and SUBNET_IDS (the default or only VPC's subnets)
 set -euo pipefail
 
 STACK=${STACK:-ais-3d-port}
 BUCKET=${BUCKET:-kieser-public}
-REGION=${REGION:-us-east-1}
+PORT_REGION=${PORT_REGION:-us-east-1}
 REPO=3d-port-ais
 SECRET=3d-port/aisstream-api-key
-export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
+export AWS_REGION=$PORT_REGION AWS_DEFAULT_REGION=$PORT_REGION
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-REGISTRY=$ACCOUNT.dkr.ecr.$REGION.amazonaws.com
+REGISTRY=$ACCOUNT.dkr.ecr.$PORT_REGION.amazonaws.com
 TAG=$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- scripts deploy || echo "-$(date +%s)")
-echo "Deploying $STACK to account $ACCOUNT ($REGION), data in s3://$BUCKET"
+echo "Deploying $STACK to account $ACCOUNT ($PORT_REGION), data in s3://$BUCKET"
 
 # The API key
 if [[ -n ${AISSTREAM_API_KEY:-} ]]; then
@@ -56,7 +56,7 @@ if [[ -z ${VPC_ID:-} ]]; then
   if [[ $VPC_ID == None ]]; then
     VPC_IDS=$(aws ec2 describe-vpcs --query 'Vpcs[].VpcId' --output text)
     if [[ $(wc -w <<<"$VPC_IDS") -ne 1 ]]; then
-      echo "No default VPC in $REGION: set VPC_ID (and SUBNET_IDS) to one of: ${VPC_IDS:-none}" >&2
+      echo "No default VPC in $PORT_REGION: set VPC_ID (and SUBNET_IDS) to one of: ${VPC_IDS:-none}" >&2
       exit 1
     fi
     VPC_ID=$VPC_IDS
@@ -138,7 +138,7 @@ else
   # The deploy may have restarted the instance (any change to its UserData does), and then
   # both started on boot; otherwise ais_consumer.py is still stopped
   echo "Couldn't restart the services on $INSTANCE by SSM. Check that ais_consumer.py is running:" >&2
-  echo "  aws ssm start-session --target $INSTANCE --region $REGION, then systemctl status ais-consumer" >&2
+  echo "  aws ssm start-session --target $INSTANCE --region $PORT_REGION, then systemctl status ais-consumer" >&2
 fi
 
 # Vercel serves the page and forwards its /api/* requests to CloudFront; the page opens
@@ -151,6 +151,6 @@ JSON
 
 echo "Deployed $IMAGE"
 echo "Twin app:    $TWIN_URL   (the page on Vercel reaches it through scripts/twin_app/vercel.json)"
-echo "Logs:        aws logs tail /3d-port/twin --follow --region $REGION   (also /3d-port/ais, /3d-port/tide, /3d-port/storm-surge)"
-echo "Shell:       aws ssm start-session --target $INSTANCE --region $REGION"
-echo "Compact now: aws lambda invoke --function-name 3d-port-ais-compact --payload '{\"day\": \"YYYY-MM-DD\"}' --cli-binary-format raw-in-base64-out /dev/stdout --region $REGION"
+echo "Logs:        aws logs tail /3d-port/twin --follow --region $PORT_REGION   (also /3d-port/ais, /3d-port/tide, /3d-port/storm-surge)"
+echo "Shell:       aws ssm start-session --target $INSTANCE --region $PORT_REGION"
+echo "Compact now: aws lambda invoke --function-name 3d-port-ais-compact --payload '{\"day\": \"YYYY-MM-DD\"}' --cli-binary-format raw-in-base64-out /dev/stdout --region $PORT_REGION"
